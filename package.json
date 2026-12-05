@@ -1,21 +1,24 @@
 {
   "name": "haraka-plugin-rspamd",
-  "version": "1.6.2",
+  "version": "2.0.0",
   "description": "Haraka plugin for rspamd",
-  "main": "index.js",
+  "main": "./index.js",
   "scripts": {
     "prepare": "git rev-parse --git-dir >/dev/null 2>&1 && git config core.hooksPath .githooks || true",
     "format": "npm run prettier:fix && npm run lint:fix",
-    "lint": "npx eslint *.js test",
-    "lint:fix": "npx eslint --fix *.js test",
+    "lint": "eslint *.js test",
+    "lint:fix": "eslint --fix *.js test",
     "prettier": "npx prettier . --check",
     "prettier:fix": "npx prettier . --write --log-level=warn",
     "qlty": "qlty smells --all",
-    "test": "node --test",
-    "test:coverage": "node --test --experimental-test-coverage --test-coverage-exclude=package.json --test-coverage-exclude=test/*.js",
-    "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-reporter=lcov --test-reporter-destination=coverage/lcov.info",
+    "test": "npm run test:types && node --test test/*.js",
+    "test:coverage": "node --test --experimental-test-coverage --test-coverage-include=\"index.js\" test/*.js",
+    "test:coverage:lcov": "mkdir -p coverage && node --test --experimental-test-coverage --test-coverage-include=\"index.js\" --test-reporter=lcov --test-reporter-destination=coverage/lcov.info test/*.js",
     "versions": "npx npm-dep-mgr check",
-    "versions:fix": "npx npm-dep-mgr update"
+    "versions:fix": "npx npm-dep-mgr update",
+    "test:types": "npm run types && tsc -p test/types",
+    "types": "tsc -p tsconfig.json",
+    "prepack": "npm run types"
   },
   "repository": {
     "type": "git",
@@ -33,19 +36,35 @@
   },
   "homepage": "https://github.com/haraka/haraka-plugin-rspamd#readme",
   "devDependencies": {
-    "@haraka/email-address": "^3.1.6",
-    "@haraka/eslint-config": "^3.0.0",
-    "haraka-test-fixtures": "^1.7.1"
+    "@haraka/email-address": "^3.1.7",
+    "@haraka/eslint-config": "^3.0.1",
+    "@haraka/test-fixtures": "^2.0.1",
+    "@types/node": "^26.6.11",
+    "typescript": "^7.0.2"
   },
   "dependencies": {
-    "haraka-dsn": "^1.2.0"
+    "@haraka/dsn": "^2.1.0"
   },
   "files": [
     "CHANGELOG.md",
-    "config"
+    "config",
+    "index.js",
+    "types"
   ],
   "prettier": {
     "singleQuote": true,
     "semi": false
+  },
+  "type": "module",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }

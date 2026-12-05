@@ -453,13 +453,15 @@ export function scan(connection) {
     const options = this.get_options(connection)
     let req
     let settled = false
+    let piping = false
 
     const finish = (err, body) => {
       if (settled) return
       settled = true
       clearTimeout(timer)
-      // unpipe() before destroy(): haraka/message-stream#22
-      txn.message_stream?.unpipe()
+      // unpipe() before destroy(): haraka/message-stream#22. Only our own
+      // pipe: if pipe() threw, the stream belongs to someone else.
+      if (piping) txn.message_stream.unpipe()
       req?.destroy()
       if (err) reject(err)
       else resolve(body)
@@ -485,14 +487,19 @@ export function scan(connection) {
       return req
     }
 
+    // throws if the stream is already being piped
+    const pipe = (dest) => {
+      txn.message_stream.pipe(dest)
+      piping = true
+    }
+
     if (!wants_checkv3(this.cfg)) {
       try {
-        request()
-      } catch (err) {
         // http.request() validates header values synchronously (ERR_INVALID_CHAR)
-        return finish(err)
+        pipe(request())
+      } catch (err) {
+        finish(err)
       }
-      txn.message_stream.pipe(req)
       return
     }
 
@@ -533,7 +540,11 @@ export function scan(connection) {
       }
     })
     collector.on('error', finish)
-    txn.message_stream.pipe(collector)
+    try {
+      pipe(collector)
+    } catch (err) {
+      finish(err)
+    }
   })
 }
 

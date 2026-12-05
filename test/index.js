@@ -1332,4 +1332,24 @@ describe('rspamd_data_post failures', () => {
     const r = fx.connection.transaction.results.get('rspamd')
     assert.match(r.err.join(), /ENOENT/)
   })
+
+  for (const path of ['/checkv2', '/checkv3']) {
+    it(`${path}: a stream that is already piping is left alone`, async () => {
+      await listen((req, res) => res.end('{}'))
+      fx.plugin.cfg.main.path = path
+      fx.plugin.cfg.main.timeout = 1
+      const stream = fx.connection.transaction.message_stream
+      let unpipes = 0
+      stream.pipe = () => {
+        throw new Error('Cannot pipe while currently piping')
+      }
+      stream.unpipe = () => unpipes++
+      const args = await run()
+      assert.deepEqual(args, [])
+      await new Promise((resolve) => setTimeout(resolve, 1100))
+      assert.equal(unpipes, 0)
+      const r = fx.connection.transaction.results.get('rspamd')
+      assert.match(r.err.join(), /currently piping/)
+    })
+  }
 })

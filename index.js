@@ -1,16 +1,12 @@
-'use strict'
+import crypto from 'node:crypto'
+import fs from 'node:fs'
+import http from 'node:http'
+import https from 'node:https'
+import { Writable } from 'node:stream'
 
-// node built-ins
-const crypto = require('node:crypto')
-const fs = require('node:fs')
-const http = require('node:http')
-const https = require('node:https')
-const { Writable } = require('node:stream')
+import DSN from '@haraka/dsn'
 
-// haraka libs
-const DSN = require('haraka-dsn')
-
-exports.register = function () {
+export function register() {
   this.load_rspamd_ini()
   // explicit hook (not magic hook_data_post) so the plugin can be inherited;
   // don't rename. guarded so inheritors don't re-register. haraka/Haraka#3604
@@ -46,7 +42,7 @@ const INI_BOOLEANS = [
   '+tls.reject_unauthorized',
 ]
 
-exports.load_rspamd_ini = function () {
+export function load_rspamd_ini() {
   this.cfg = this.config.get('rspamd.ini', { booleans: INI_BOOLEANS }, () =>
     this.load_rspamd_ini(),
   )
@@ -66,7 +62,7 @@ exports.load_rspamd_ini = function () {
   this.cfg.request ??= {}
 }
 
-exports.get_options = function (connection) {
+export function get_options(connection) {
   // https://docs.rspamd.com/developers/protocol
   // https://github.com/rspamd/rspamd/blob/master/rules/headers_checks.lua
   const options = { headers: {}, path: this.cfg.main.path, method: 'POST' }
@@ -270,7 +266,7 @@ function wants_checkv3(cfg) {
 // Per-message metadata for /checkv3. Everything the set_* helpers above put
 // into HTTP request headers for /checkv2 rides in a JSON body part instead,
 // so envelope values never pass through HTTP header validation.
-exports.get_v3_metadata = function (connection) {
+export function get_v3_metadata(connection) {
   const md = {}
   set_v3_remote(md, connection)
   set_v3_envelope(md, connection)
@@ -344,33 +340,34 @@ function set_v3_settings(md, settings, connection, plugin) {
   }
 }
 
-exports.get_smtp_message = function (r) {
+export function get_smtp_message(r) {
   if (!this.cfg.smtp_message.enabled) return
   const messages = r?.data?.messages
   if (!messages || typeof messages !== 'object') return
   return messages.smtp_message
 }
 
-exports.do_rewrite = function (connection, data) {
+export function do_rewrite(connection, data) {
   if (!this.cfg.rewrite_subject.enabled) return false
   if (data.action !== 'rewrite subject') return false
 
   const rspamd_subject = data.subject || this.cfg.subject
   const old_subject = connection.transaction.header.get('Subject') || ''
-  const new_subject = rspamd_subject.replace('%s', old_subject)
+  // a function, so $& and the like in the old subject are kept as written
+  const new_subject = rspamd_subject.replace('%s', () => old_subject)
 
   connection.transaction.remove_header('Subject')
   connection.transaction.add_header('Subject', new_subject)
 }
 
-exports.add_dkim_header = function (connection, data) {
+export function add_dkim_header(connection, data) {
   if (!this.cfg.dkim.enabled) return
   if (!data['dkim-signature']) return
 
   connection.transaction.add_header('DKIM-Signature', data['dkim-signature'])
 }
 
-exports.do_milter_headers = function (connection, data) {
+export function do_milter_headers(connection, data) {
   if (!this.cfg.rmilter_headers.enabled) return
   if (!data?.milter) return
 
@@ -409,141 +406,151 @@ function add_milter_value(txn, key, value) {
   }
 }
 
-exports.get_request_client = function (options) {
+export function get_request_client(options) {
   if (options.socketPath) return http
   return options.protocol === 'https:' ? https : http
 }
 
-exports.rspamd_data_post = function (next, connection) {
-  const plugin = this
+export async function rspamd_data_post(next, connection) {
   if (!connection.transaction) return next()
-  if (!plugin.should_check(connection)) return next()
+  if (!this.should_check(connection)) return next()
 
   const start = Date.now()
-  const ctx = make_request_context(plugin, connection, next)
-
-  ctx.timer = setTimeout(
-    () => on_timeout(plugin, connection, ctx),
-    (plugin.cfg.main.timeout || plugin.timeout - 1) * 1000,
-  )
-
-  const options = plugin.get_options(connection)
-
-  if (wants_checkv3(plugin.cfg)) {
-    send_multipart_request(plugin, connection, ctx, options, start)
-    return
-  }
-
-  let req
+  let rawData
   try {
-    req = start_request(plugin, connection, ctx, options, start)
+    rawData = await this.scan(connection)
   } catch (err) {
-    // http.request() validates header values synchronously (ERR_INVALID_CHAR)
-    return on_request_error(plugin, connection, ctx, err)
+    if (!connection.transaction) return next() // client gone
+    if (err.code === 'RSPAMD_TIMEOUT') {
+      connection.transaction.results.add(this, { err: 'timeout' })
+      if (this.cfg.defer.timeout) return next(DENYSOFT, 'Rspamd scan timeout')
+      return next()
+    }
+    connection.transaction.results.add(this, { err: err.message })
+    if (this.cfg.defer.error) return next(DENYSOFT, 'Rspamd scan error')
+    return next()
   }
-  connection.transaction.message_stream.pipe(req)
-  // pipe calls req.end() asynchronously
-}
 
-function start_request(plugin, connection, ctx, options, start) {
-  const request_client = plugin.get_request_client(options)
-  ctx.req = request_client.request(options, (res) => {
-    let rawData = ''
-    res.on('data', (chunk) => {
-      rawData += chunk
-    })
-    res.on('end', () => on_response(plugin, connection, ctx, rawData, start))
-  })
-
-  ctx.req.on('error', (err) => on_request_error(plugin, connection, ctx, err))
-  return ctx.req
-}
-
-// /checkv3 request: multipart/form-data with a JSON metadata part and the
-// raw message part. The body is buffered so it can be framed with a
-// Content-Length and the closing boundary appended after the message stream
-// ends.
-function send_multipart_request(plugin, connection, ctx, options, start) {
-  const boundary = `haraka-rspamd-${crypto.randomBytes(16).toString('hex')}`
-  options.headers['Content-Type'] = `multipart/form-data; boundary=${boundary}`
-
-  const metadata = JSON.stringify(plugin.get_v3_metadata(connection))
-  const chunks = [
-    Buffer.from(
-      `--${boundary}\r\n` +
-        'Content-Disposition: form-data; name="metadata"\r\n' +
-        'Content-Type: application/json\r\n\r\n' +
-        `${metadata}\r\n` +
-        `--${boundary}\r\n` +
-        'Content-Disposition: form-data; name="message"\r\n' +
-        'Content-Type: message/rfc822\r\n\r\n',
-    ),
-  ]
-
-  const collector = new Writable({
-    write(chunk, encoding, cb) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding))
-      cb()
-    },
-  })
-  collector.on('finish', () => {
-    if (ctx.calledNext) return // timed out while collecting
-    chunks.push(Buffer.from(`\r\n--${boundary}--\r\n`))
-    const body = Buffer.concat(chunks)
-    options.headers['Content-Length'] = body.length
-    start_request(plugin, connection, ctx, options, start).end(body)
-  })
-  collector.on('error', (err) => on_request_error(plugin, connection, ctx, err))
-  connection.transaction.message_stream.pipe(collector)
-}
-
-function make_request_context(plugin, connection, next) {
-  const ctx = { req: null, timer: null, calledNext: false }
-  ctx.nextOnce = (code, msg) => {
-    // unpipe() before destroy() — see haraka/message-stream#22.
-    connection?.transaction?.message_stream?.unpipe()
-    if (ctx.req) ctx.req.destroy()
-    clearTimeout(ctx.timer)
-    if (ctx.calledNext) return
-    ctx.calledNext = true
-    if (!connection?.transaction) return
-    next(code, msg)
-  }
-  return ctx
-}
-
-function on_timeout(plugin, connection, ctx) {
-  if (!connection?.transaction) return
-  connection.transaction.results.add(plugin, { err: 'timeout' })
-  if (plugin.cfg.defer.timeout)
-    return ctx.nextOnce(DENYSOFT, 'Rspamd scan timeout')
-  ctx.nextOnce()
-}
-
-function on_request_error(plugin, connection, ctx, err) {
-  if (!connection?.transaction) return ctx.nextOnce() // client gone
-  connection.transaction.results.add(plugin, { err: err.message })
-  if (plugin.cfg.defer.error) return ctx.nextOnce(DENYSOFT, 'Rspamd scan error')
-  ctx.nextOnce()
-}
-
-function on_response(plugin, connection, ctx, rawData, start) {
-  if (!connection.transaction) return ctx.nextOnce() // client gone
-
-  const r = plugin.parse_response(rawData, connection)
+  if (!connection.transaction) return next() // client gone
+  const r = this.parse_response(rawData, connection)
   if (!r?.data || !r.log) {
-    if (plugin.cfg.defer.error)
-      return ctx.nextOnce(DENYSOFT, 'Rspamd scan error')
-    return ctx.nextOnce()
+    if (this.cfg.defer.error) return next(DENYSOFT, 'Rspamd scan error')
+    return next()
   }
+  next(...this.handle_rspamd(connection, r, start))
+}
 
-  const action = plugin.handle_rspamd(connection, r, start)
-  ctx.nextOnce(...(action || []))
+/**
+ * Sends the transaction's message to rspamd.
+ * @param {object} connection
+ * @returns {Promise<string>} the response body. Rejects when the request fails,
+ *   or with code RSPAMD_TIMEOUT once main.timeout passes.
+ */
+export function scan(connection) {
+  const txn = connection.transaction
+  const timeout = this.cfg.main.timeout || this.timeout - 1
+  return new Promise((resolve, reject) => {
+    const options = this.get_options(connection)
+    let req
+    let settled = false
+    let piping = false
+
+    const finish = (err, body) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      // unpipe() before destroy(): haraka/message-stream#22. Only our own
+      // pipe: if pipe() threw, the stream belongs to someone else.
+      if (piping) txn.message_stream.unpipe()
+      req?.destroy()
+      if (err) reject(err)
+      else resolve(body)
+    }
+
+    const timer = setTimeout(() => {
+      const err = new Error(`rspamd timed out after ${timeout}s`)
+      err.code = 'RSPAMD_TIMEOUT'
+      finish(err)
+    }, timeout * 1000)
+
+    const request = () => {
+      req = this.get_request_client(options).request(options, (res) => {
+        res.setEncoding('utf8')
+        let body = ''
+        res.on('data', (chunk) => {
+          body += chunk
+        })
+        res.on('end', () => finish(null, body))
+        res.on('error', finish)
+      })
+      req.on('error', finish)
+      return req
+    }
+
+    // throws if the stream is already being piped
+    const pipe = (dest) => {
+      txn.message_stream.pipe(dest)
+      piping = true
+    }
+
+    if (!wants_checkv3(this.cfg)) {
+      try {
+        // http.request() validates header values synchronously (ERR_INVALID_CHAR)
+        pipe(request())
+      } catch (err) {
+        finish(err)
+      }
+      return
+    }
+
+    // /checkv3 takes multipart/form-data: a JSON metadata part, then the
+    // message. The body is buffered so it has a Content-Length.
+    const boundary = `haraka-rspamd-${crypto.randomBytes(16).toString('hex')}`
+    options.headers['Content-Type'] =
+      `multipart/form-data; boundary=${boundary}`
+    const metadata = JSON.stringify(this.get_v3_metadata(connection))
+    const chunks = [
+      Buffer.from(
+        `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="metadata"\r\n' +
+          'Content-Type: application/json\r\n\r\n' +
+          `${metadata}\r\n` +
+          `--${boundary}\r\n` +
+          'Content-Disposition: form-data; name="message"\r\n' +
+          'Content-Type: message/rfc822\r\n\r\n',
+      ),
+    ]
+    const collector = new Writable({
+      write(chunk, encoding, cb) {
+        chunks.push(
+          Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding),
+        )
+        cb()
+      },
+    })
+    collector.on('finish', () => {
+      if (settled) return // timed out while collecting
+      chunks.push(Buffer.from(`\r\n--${boundary}--\r\n`))
+      const body = Buffer.concat(chunks)
+      options.headers['Content-Length'] = body.length
+      try {
+        request().end(body)
+      } catch (err) {
+        finish(err)
+      }
+    })
+    collector.on('error', finish)
+    try {
+      pipe(collector)
+    } catch (err) {
+      finish(err)
+    }
+  })
 }
 
 // handle a parsed response (annotate + decide action). I/O-free so inheriting
 // plugins can reuse it; returns next() args ([] = CONT). haraka/Haraka#3604
-exports.handle_rspamd = function (connection, r, start) {
+export function handle_rspamd(connection, r, start) {
   if (!connection.transaction) return []
 
   r.log.emit = true // spit out a log entry
@@ -563,7 +570,7 @@ exports.handle_rspamd = function (connection, r, start) {
   return []
 }
 
-exports.decide_action = function (connection, r) {
+export function decide_action(connection, r) {
   const smtp_message = this.get_smtp_message(r)
   if (this.cfg.soft_reject.enabled && r.data.action === 'soft reject') {
     return [
@@ -577,7 +584,7 @@ exports.decide_action = function (connection, r) {
   return null
 }
 
-exports.should_check = function (connection) {
+export function should_check(connection) {
   const check = this.cfg.check
   const remote = connection.remote
   const skip_rules = [
@@ -602,7 +609,7 @@ exports.should_check = function (connection) {
   return result
 }
 
-exports.wants_reject = function (connection, data) {
+export function wants_reject(connection, data) {
   if (data.action !== 'reject') return false
   const flag = connection.notes.auth_user
     ? this.cfg.reject.authenticated
@@ -610,7 +617,7 @@ exports.wants_reject = function (connection, data) {
   return flag !== false
 }
 
-exports.wants_headers_added = function (rspamd_data) {
+export function wants_headers_added(rspamd_data) {
   if (this.cfg.main.add_headers === 'never') return false
   if (this.cfg.main.add_headers === 'always') return true
 
@@ -623,7 +630,7 @@ const SCALAR_TYPES = new Set(['boolean', 'number', 'string'])
 const SCALAR_KEYS = ['action', 'is_skipped', 'required_score', 'score']
 const COLLECTION_KEYS = ['urls', 'emails', 'messages']
 
-exports.get_clean = function (data, connection) {
+export function get_clean(data, connection) {
   const clean = { symbols: {} }
 
   for (const [key, sym] of Object.entries(data.symbols ?? {})) {
@@ -661,7 +668,7 @@ exports.get_clean = function (data, connection) {
   return clean
 }
 
-exports.parse_response = function (rawData, connection) {
+export function parse_response(rawData, connection) {
   if (!rawData) return
 
   let data
@@ -687,7 +694,7 @@ exports.parse_response = function (rawData, connection) {
   }
 }
 
-exports.add_headers = function (connection, data) {
+export function add_headers(connection, data) {
   if (!this.wants_headers_added(data)) return
 
   const { header, spambar } = this.cfg

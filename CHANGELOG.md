@@ -4,6 +4,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+### [2.0.0] - 2026-12-05
+
+- change: convert to ESM, require Node 24+
+- change: exports map; no deep imports
+- feat: .d.ts generated from JSDoc
+- feat: async scan() returns rspamd's reply
+- dep: use the @haraka/* libraries
+- fix: rewrite subject keeps $& etc. as written
+- fix: decode UTF-8 split across reads
+- fix: a checkv3 request error no longer throws
+- fix: unreadable tls files take the error path
+
 ### [1.6.2] - 2026-11-11
 
 - fix(checkv2): send the SPF header as JSON rspamd can parse
@@ -147,3 +159,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.6.0]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v1.6.0
 [1.6.1]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v1.6.1
 [1.6.2]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v1.6.2
+[2.0.0]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v2.0.0

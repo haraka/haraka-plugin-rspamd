@@ -38,7 +38,7 @@
   "devDependencies": {
     "@haraka/email-address": "^3.1.7",
     "@haraka/eslint-config": "^3.0.1",
-    "@haraka/test-fixtures": "^2.0.1",
+    "@haraka/test-fixtures": "^3.0.0",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2"
   },

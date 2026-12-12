@@ -242,7 +242,7 @@ describe.skip('data_post', () => {
 describe('rspamd request cleanup', () => {
   let server
 
-  beforeEach((t, done) => {
+  beforeEach(async () => {
     fx.plugin = makePlugin('rspamd')
     fx.connection = makeConnection({
       mailFrom: 'm@example.com',
@@ -253,7 +253,7 @@ describe('rspamd request cleanup', () => {
     txn.message_stream.add_line('Header: 1\r\n')
     txn.message_stream.add_line('\r\n')
     txn.message_stream.add_line('Body\r\n')
-    txn.message_stream.add_line_end(done)
+    await txn.message_stream.add_line_end()
   })
 
   afterEach((t, done) => {
@@ -869,7 +869,7 @@ describe('get_clean', () => {
 describe('rspamd_data_post success paths', () => {
   let server
 
-  beforeEach((t, done) => {
+  beforeEach(async () => {
     fx.plugin = makePlugin('rspamd')
     fx.connection = makeConnection({
       mailFrom: 'm@example.com',
@@ -880,7 +880,7 @@ describe('rspamd_data_post success paths', () => {
     txn.message_stream.add_line('Header: 1\r\n')
     txn.message_stream.add_line('\r\n')
     txn.message_stream.add_line('Body\r\n')
-    txn.message_stream.add_line_end(done)
+    await txn.message_stream.add_line_end()
   })
 
   afterEach((t, done) => {
@@ -973,7 +973,7 @@ describe('rspamd_data_post success paths', () => {
 describe('rspamd_data_post checkv2 header values', () => {
   let server
 
-  beforeEach((t, done) => {
+  beforeEach(async () => {
     fx.plugin = makePlugin('rspamd')
     fx.connection = makeConnection({
       mailFrom: 'm@example.com',
@@ -984,7 +984,7 @@ describe('rspamd_data_post checkv2 header values', () => {
     txn.message_stream.add_line('Header: 1\r\n')
     txn.message_stream.add_line('\r\n')
     txn.message_stream.add_line('Body\r\n')
-    txn.message_stream.add_line_end(done)
+    await txn.message_stream.add_line_end()
   })
 
   afterEach((t, done) => {
@@ -1145,7 +1145,7 @@ describe('checkv3 options and metadata', () => {
 describe('rspamd_data_post checkv3', () => {
   let server
 
-  beforeEach((t, done) => {
+  beforeEach(async () => {
     fx.plugin = makePlugin('rspamd')
     fx.connection = makeConnection({
       mailFrom: 'm@example.com',
@@ -1156,7 +1156,7 @@ describe('rspamd_data_post checkv3', () => {
     txn.message_stream.add_line('Header: 1\r\n')
     txn.message_stream.add_line('\r\n')
     txn.message_stream.add_line('Body\r\n')
-    txn.message_stream.add_line_end(done)
+    await txn.message_stream.add_line_end()
   })
 
   afterEach((t, done) => {
@@ -1256,7 +1256,7 @@ describe('rspamd_data_post checkv3', () => {
 describe('rspamd_data_post failures', () => {
   let server
 
-  beforeEach((t, done) => {
+  beforeEach(async () => {
     fx.plugin = makePlugin('rspamd')
     fx.connection = makeConnection({
       mailFrom: 'm@example.com',
@@ -1266,7 +1266,7 @@ describe('rspamd_data_post failures', () => {
     txn.message_stream.add_line('Header: 1\r\n')
     txn.message_stream.add_line('\r\n')
     txn.message_stream.add_line('Body\r\n')
-    txn.message_stream.add_line_end(done)
+    await txn.message_stream.add_line_end()
   })
 
   afterEach((t, done) => {

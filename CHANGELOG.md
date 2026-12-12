@@ -4,6 +4,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
+- dep(dev): @haraka/test-fixtures 3
+
 ### [2.0.0] - 2026-12-05
 
 - change: convert to ESM, require Node 24+

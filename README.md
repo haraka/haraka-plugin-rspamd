@@ -216,6 +216,11 @@ rspamd.ini
 
   If set to true, allow rspamd to add/remove headers to messages via [task:set_milter_reply()](https://rspamd.com/doc/lua/task.html#m70081).
 
+  A header goes on top of the message when rspamd gives it an `order` of 0 or
+  more, and is appended without one, or with any negative one. Haraka cannot
+  insert between two headers, so 1 (below the first header) is also the top,
+  and -2 (above the last one) also the end.
+
 - smtp_message.enabled
 
   Default: true

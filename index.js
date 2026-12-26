@@ -398,9 +398,15 @@ export function do_milter_headers(connection, data) {
   }
 }
 
-function add_milter_value(txn, key, value) {
-  if (value && typeof value === 'object') {
-    txn.add_header(key, value.value)
+// rspamd's order is a position: 0 the top, 1 below the first header, -1 the end.
+// Haraka inserts at either end only, so any position from 0 up is the top. One
+// header goes above the one before, as in a milter: rspamd lists an ARC set
+// bottom up.
+function add_milter_value(txn, key, header) {
+  const { value, order } =
+    header && typeof header === 'object' ? header : { value: header }
+  if (typeof order === 'number' && order >= 0) {
+    txn.add_leading_header(key, value)
   } else {
     txn.add_header(key, value)
   }

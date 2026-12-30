@@ -1,6 +1,6 @@
 {
   "name": "haraka-plugin-rspamd",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Haraka plugin for rspamd",
   "main": "./index.js",
   "scripts": {

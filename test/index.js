@@ -760,6 +760,96 @@ describe('do_milter_headers', () => {
     ])
   })
 
+  const header_lines = (add_headers) => {
+    const { header } = fx.connection.transaction
+    header.add_end('Received', 'by mx')
+    header.add_end('Subject', 'hi')
+    fx.plugin.do_milter_headers(fx.connection, { milter: { add_headers } })
+    return header.lines().map((line) => line.trimEnd())
+  }
+
+  it('puts order >= 0 on top, each above the one before', () => {
+    assert.deepEqual(
+      header_lines({
+        'X-Zero': { value: 'a', order: 0 },
+        'X-Many': [
+          { value: 'b', order: 1 },
+          { value: 'c', order: 0 },
+        ],
+        'X-Five': { value: 'd', order: 5 },
+      }),
+      [
+        'X-Five: d',
+        'X-Many: c',
+        'X-Many: b',
+        'X-Zero: a',
+        'Received: by mx',
+        'Subject: hi',
+      ],
+    )
+  })
+
+  it('keeps the layout of an ARC set, which rspamd lists bottom up', () => {
+    assert.deepEqual(
+      header_lines({
+        'ARC-Authentication-Results': { value: 'i=1', order: 1 },
+        'ARC-Message-Signature': { value: 'i=1', order: 1 },
+        'ARC-Seal': { value: 'i=1', order: 1 },
+      }).slice(0, 3),
+      [
+        'ARC-Seal: i=1',
+        'ARC-Message-Signature: i=1',
+        'ARC-Authentication-Results: i=1',
+      ],
+    )
+  })
+
+  it('appends without a number, or with a negative one', () => {
+    assert.deepEqual(
+      header_lines({
+        'X-Last': { value: 'a', order: -1 },
+        'X-None': { value: 'b' },
+        'X-Str': 'c',
+        'X-Arr': ['d', { value: 'e', order: -2 }],
+        'X-Odd': [null, '', false, '0'].map((order) => ({ value: 'f', order })),
+      }),
+      [
+        'Received: by mx',
+        'Subject: hi',
+        'X-Last: a',
+        'X-None: b',
+        'X-Str: c',
+        'X-Arr: d',
+        'X-Arr: e',
+        'X-Odd: f',
+        'X-Odd: f',
+        'X-Odd: f',
+        'X-Odd: f',
+      ],
+    )
+  })
+
+  it('splits one reply between the top and the end', () => {
+    assert.deepEqual(
+      header_lines({
+        'X-End': { value: 'a', order: -1 },
+        'X-Both': [
+          { value: 'b', order: 0 },
+          { value: 'c', order: -1 },
+        ],
+        'X-Top': { value: 'd', order: 1 },
+      }),
+      [
+        'X-Top: d',
+        'X-Both: b',
+        'Received: by mx',
+        'Subject: hi',
+        'X-End: a',
+        'X-Both: c',
+      ],
+    )
+  })
+
   it('does not throw on circular-ref add_headers payload', () => {
     const add_headers = { 'X-OK': 'kept' }
     add_headers.self = add_headers // cycle in JSON.stringify

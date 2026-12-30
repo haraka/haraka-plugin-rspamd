@@ -5,6 +5,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 ### Unreleased
 
 - dep(dev): @haraka/test-fixtures 3
+- fix: honor the order of rspamd's added headers
 
 ### [2.0.0] - 2026-12-05
 

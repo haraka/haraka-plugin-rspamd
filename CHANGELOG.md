@@ -6,8 +6,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### [2.0.1] - 2026-12-30
 
-- dep(dev): @haraka/test-fixtures 3
 - fix: honor the order of rspamd's added headers
+- dep(dev): @haraka/test-fixtures 3
+- deps: bump versions
 
 ### [2.0.0] - 2026-12-05
 

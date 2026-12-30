@@ -4,8 +4,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 ### Unreleased
 
-- dep(dev): @haraka/test-fixtures 3
+### [2.0.1] - 2026-12-30
+
 - fix: honor the order of rspamd's added headers
+- dep(dev): @haraka/test-fixtures 3
+- deps: bump versions
 
 ### [2.0.0] - 2026-12-05
 
@@ -163,3 +166,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 [1.6.1]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v1.6.1
 [1.6.2]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v1.6.2
 [2.0.0]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v2.0.0
+[2.0.1]: https://github.com/haraka/haraka-plugin-rspamd/releases/tag/v2.0.1
